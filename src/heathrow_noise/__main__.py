@@ -39,6 +39,30 @@ def _configure_logging(level: str = "INFO") -> None:
     )
 
 
+MQTT_CONNECT_RETRY_SECONDS = 30
+
+
+def _connect_until_ready(
+    publisher, retry_seconds: int = MQTT_CONNECT_RETRY_SECONDS
+) -> None:
+    """Block until the MQTT broker accepts a connection.
+
+    ``publisher.connect()`` gives up after a few quick attempts and returns
+    False. After a host reboot this container can start before the broker is
+    listening, so keep retrying instead of running on without MQTT (which
+    left /health/mqtt at 503 until a manual restart).
+    """
+    attempt = 1
+    while not publisher.connect():
+        logger.warning(
+            "MQTT broker not reachable (round %d); retrying in %ds",
+            attempt,
+            retry_seconds,
+        )
+        time.sleep(retry_seconds)
+        attempt += 1
+
+
 def cmd_service(config: Config) -> None:
     """Long-running service loop."""
     poll_interval = config.get_int("app.poll_interval_seconds", 60)
@@ -55,7 +79,7 @@ def cmd_service(config: Config) -> None:
     base_url = start_server(config, health_tracker)
     logger.info("Service starting — web UI at %s", base_url)
 
-    publisher.connect()
+    _connect_until_ready(publisher)
 
     availability = AvailabilityPublisher(publisher, availability_topic)
     availability.online(retain=True)

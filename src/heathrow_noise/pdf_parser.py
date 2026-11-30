@@ -28,6 +28,16 @@ _CDN_TEMPLATE = (
     "Heathrow_Runway_Alternation_Programme_{year}.pdf"
 )
 _ALTERNATION_PAGE = "https://www.heathrow.com/company/local-community/noise/operations/runway-alternation"
+# heathrow.com (Azure Front Door) 403s non-browser User-Agents such as httpx's
+# default (seen from 2026-11-27), so send browser-like headers on every fetch.
+_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/pdf,*/*;q=0.8",
+    "Accept-Language": "en-GB,en;q=0.9",
+}
 _PDF_HREF_RE = re.compile(
     r'href=["\']([^"\']*runway[_-]alternation[^"\']*\.pdf)["\']',
     re.IGNORECASE,
@@ -64,7 +74,9 @@ def _pdf_to_text(content: bytes) -> str:
 def _discover_url(year: int, timeout: float) -> str | None:
     """Scrape the Heathrow alternation page for a PDF link."""
     try:
-        r = httpx.get(_ALTERNATION_PAGE, timeout=timeout, follow_redirects=True)
+        r = httpx.get(
+            _ALTERNATION_PAGE, headers=_HEADERS, timeout=timeout, follow_redirects=True
+        )
         r.raise_for_status()
         matches = _PDF_HREF_RE.findall(r.text)
         if not matches:
@@ -86,10 +98,10 @@ def _discover_url(year: int, timeout: float) -> str | None:
 
 def _fetch_bytes(url: str, timeout: float) -> bytes | None:
     try:
-        r = httpx.get(url, timeout=timeout, follow_redirects=True)
+        r = httpx.get(url, headers=_HEADERS, timeout=timeout, follow_redirects=True)
         if r.status_code == 200 and r.content[:4] == b"%PDF":
             return r.content
-        logger.debug("Non-PDF or bad status from %s (status=%d)", url, r.status_code)
+        logger.warning("Non-PDF or bad status from %s (status=%d)", url, r.status_code)
     except Exception as exc:
         logger.warning("HTTP fetch failed for %s: %s", url, exc)
     return None
